@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>卫星地图Keyc77</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+    <style>
+        :root {
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            --color-primary: #1a73e8;
+        }
+        * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; }
+        html, body { width:100%; height:100%; overflow:hidden; font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif; background:#000; }
+        #map { position:fixed; top:0; left:0; width:100%; height:100%; z-index:1; background:#111; }
+
+        .ui-hideable { transition: opacity 0.3s ease; }
+        .ui-hidden { opacity: 0 !important; pointer-events: none !important; }
+
+        .top-bar {
+            position: fixed;
+            top: max(12px, env(safe-area-inset-top, 12px));
+            left: 12px; right: 12px;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .top-bar > * { pointer-events: auto; }
+        .chip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(255, 255, 255, 0.92);
+            border-radius: 24px;
+            padding: 8px 14px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+            font-size: 13px;
+            color: #1f1f1f;
+            white-space: nowrap;
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            transition: 0.2s;
+            border: none;
+            cursor: pointer;
+        }
+        .chip .label { font-size: 11px; color: #5f6368; }
+        .chip .value { font-family: monospace; font-size: 12px; }
+        .top-bar-spacer { flex:1; pointer-events:none; }
+        .zoom-chip { font-weight:600; min-width:50px; justify-content:center; cursor:default; }
+        .coord-chip { cursor:pointer; position:relative; }
+        .clear-chip { background: rgba(255,80,80,0.15); color:#d32f2f; }
+
+        .toggle-ui-btn { transition: opacity 0.3s ease; }
+        .toggle-ui-btn.dimmed { opacity: 0.45; }
+
+        .coord-search-panel {
+            display: none;
+            position: absolute; top:100%; left:0; margin-top:8px;
+            background: white; border-radius:16px; padding:12px;
+            box-shadow:0 8px 32px rgba(0,0,0,0.18); z-index:2000; width:260px;
+        }
+        .coord-search-panel.active { display:block; }
+        .coord-search-panel input { width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:10px; font-size:14px; margin-bottom:8px; outline:none; }
+        .coord-search-panel .btn-row { display:flex; gap:6px; }
+        .coord-search-panel button { flex:1; padding:8px; border-radius:8px; border:none; font-size:13px; font-weight:600; background:#f1f3f4; color:#1f1f1f; }
+        .coord-search-panel button.primary { background:#1a73e8; color:white; }
+
+        .locate-btn {
+            position: fixed; right:14px; bottom:140px; z-index:1000;
+            width:48px; height:48px; border-radius:50%;
+            background:rgba(255,255,255,0.92); border:none;
+            box-shadow:0 4px 16px rgba(0,0,0,0.12);
+            font-size:22px; font-weight:bold; color:#333;
+            display:flex; align-items:center; justify-content:center;
+        }
+
+        .bottom-toolbar {
+            position: fixed;
+            bottom: max(12px, var(--safe-bottom)); left:50%; transform:translateX(-50%);
+            z-index:1100;
+            display:flex; align-items:center;
+            background:rgba(255,255,255,0.94); border-radius:28px; padding:4px;
+            box-shadow:0 8px 32px rgba(0,0,0,0.18); max-width:calc(100vw - 24px);
+        }
+        .bottom-toolbar .current-source { display:flex; align-items:center; gap:8px; padding:10px 16px; font-size:14px; font-weight:500; }
+        .bottom-toolbar .divider { width:1px; height:24px; background:#e0e0e0; margin:0 2px; }
+        .bottom-toolbar .expand-btn { width:42px; height:42px; border-radius:50%; border:none; background:#f5f6f8; font-size:18px; display:flex; align-items:center; justify-content:center; color:#1f1f1f; }
+
+        .source-panel-overlay {
+            position:fixed; top:0; left:0; width:100%; height:100%; z-index:1090;
+            background:rgba(0,0,0,0); pointer-events:none; transition:0.35s;
+        }
+        .source-panel-overlay.active { background:rgba(0,0,0,0.45); pointer-events:auto; }
+        .source-panel {
+            position:fixed; left:0; right:0; bottom:max(12px, var(--safe-bottom)); z-index:1101;
+            background:white; border-radius:22px 22px 0 0; box-shadow:0 8px 32px rgba(0,0,0,0.18);
+            transform:translateY(calc(100% + 80px)); transition:transform 0.35s;
+            max-height:58vh; display:flex; flex-direction:column; overflow:hidden;
+            margin:0 6px; margin-bottom:-12px; padding-bottom:max(16px, var(--safe-bottom));
+        }
+        .source-panel.active { transform:translateY(0); }
+        .source-panel .panel-handle { width:36px; height:5px; border-radius:3px; background:#d0d0d0; margin:10px auto 6px; }
+        .source-panel .panel-title { font-size:16px; font-weight:600; padding:4px 20px 10px; text-align:center; }
+        .source-panel .panel-content { flex:1; overflow-y:auto; padding:0 16px 8px; }
+        .preset-list { display:flex; flex-direction:column; gap:6px; margin-bottom:14px; }
+        .preset-item {
+            display:flex; align-items:center; gap:12px; padding:13px 16px;
+            border-radius:14px; border:2px solid transparent; background:#f5f6f8; cursor:pointer;
+        }
+        .preset-item.selected { border-color:#1a73e8; background:#e8f0fe; }
+        .preset-item .preset-icon { font-weight:bold; font-size:16px; width:28px; text-align:center; color:#555; }
+        .preset-item .preset-info { flex:1; }
+        .preset-item .preset-name { font-size:14px; font-weight:500; }
+        .preset-item .preset-desc { font-size:11px; color:#5f6368; margin-top:2px; }
+        .preset-item.locked .preset-name::after { content:" 🔒"; font-size:12px; }
+        .custom-section { border-top:1px solid #e0e0e0; padding-top:14px; }
+        .custom-input-row { display:flex; gap:8px; }
+        .custom-input-row input { flex:1; padding:11px 14px; border-radius:12px; border:2px solid #e0e0e0; font-size:14px; background:#f5f6f8; }
+        .custom-input-row .apply-btn { padding:11px 18px; border-radius:12px; background:#1a73e8; color:white; font-weight:600; border:none; }
+
+        .password-overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); z-index:3000; display:flex; align-items:center; justify-content:center; }
+        .password-dialog { background:white; border-radius:16px; padding:20px; width:280px; text-align:center; }
+        .password-dialog input { width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:10px; margin:12px 0; }
+        .password-dialog button { padding:8px 20px; border-radius:8px; background:#1a73e8; color:white; font-weight:600; border:none; }
+        .popup-copy-btn { padding:5px 12px; background:#1a73e8; color:white; border:none; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; }
+
+        .leaflet-control-zoom {
+            position: fixed !important;
+            left: 14px !important; top: 50% !important; transform: translateY(-50%) !important;
+            margin-top:0 !important; border:none !important;
+            box-shadow:0 4px 16px rgba(0,0,0,0.12) !important; border-radius:12px !important; overflow:hidden;
+            z-index:1000;
+        }
+        .leaflet-control-zoom a {
+            width:40px !important; height:40px !important; line-height:40px !important;
+            font-size:18px !important; color:#1f1f1f !important;
+            background:rgba(255,255,255,0.92) !important; backdrop-filter:blur(10px);
+        }
+        .leaflet-control-zoom.ui-hidden { opacity:0 !important; pointer-events:none !important; }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+
+    <div class="top-bar" id="topBar">
+        <div class="chip coord-chip ui-hideable" id="coordChip">
+            <span class="label">坐标</span>
+            <span class="value" id="coordValue">--</span>
+            <div class="coord-search-panel" id="coordSearchPanel">
+                <input type="text" id="searchInput" placeholder="纬度, 经度" autocomplete="off">
+                <div class="btn-row">
+                    <button id="copyCoordBtn">复制</button>
+                    <button class="primary" id="goCoordBtn">定位</button>
+                </div>
+            </div>
+        </div>
+        <div class="top-bar-spacer"></div>
+        <div class="chip zoom-chip ui-hideable">
+            <span class="label">Z</span>
+            <span class="value" id="zoomValue">5</span>
+        </div>
+        <button class="chip clear-chip ui-hideable" id="clearMarkersBtn">清除标记</button>
+        <button class="chip toggle-ui-btn" id="toggleUiBtn">隐藏UI</button>
+    </div>
+
+    <button class="locate-btn ui-hideable" id="locateBtn">@</button>
+
+    <div class="bottom-toolbar ui-hideable" id="bottomToolbar">
+        <div class="current-source"><span id="currentSourceName">高德卫星图</span></div>
+        <div class="divider"></div>
+        <button class="expand-btn" id="expandBtn">◀</button>
+    </div>
+
+    <div class="source-panel-overlay ui-hideable" id="panelOverlay"></div>
+    <div class="source-panel ui-hideable" id="sourcePanel">
+        <div class="panel-handle"></div>
+        <div class="panel-title">选择地图源</div>
+        <div class="panel-content">
+            <div class="preset-list" id="presetList"></div>
+            <div class="custom-section">
+                <div class="section-label">自定义瓦片URL</div>
+                <div class="custom-input-row">
+                    <input type="url" id="customUrlInput" placeholder="输入XYZ瓦片URL...">
+                    <button class="apply-btn" id="applyCustomBtn">应用</button>
+                </div>
+                <div id="customStatus" style="font-size:11px; margin-top:6px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="passwordOverlay" class="password-overlay" style="display:none;">
+        <div class="password-dialog">
+            <p>请输入密码以使用天地图</p>
+            <input type="password" id="passwordInput" placeholder="密码" autocomplete="off">
+            <button id="passwordSubmit">确认</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+    <script>
+        (function() {
+            const TIANDITU_KEY = 'a37ad0a198fb35e1ca4e4b1d92f3ec5f';
+            const CORRECT_PASSWORD = 'keyc77';
+            let tiandituUnlocked = false;
+            let uiHidden = false;
+
+            const map = L.map('map', {
+                center: [39.9042, 116.4074],
+                zoom: 13,
+                zoomControl: true,
+                attributionControl: true,
+                maxZoom: 18,
+                minZoom: 2,
+                maxBounds: [[-90, -180], [90, 180]],
+                maxBoundsViscosity: 1.0,
+                fadeAnimation: false,
+                markerZoomAnimation: false
+            });
+            map.zoomControl.setPosition('topleft');
+
+            const markers = [];
+
+            const presetSources = [
+                { id:'gaode', name:'高德卫星图', icon:'[卫]', desc:'国内推荐 · 中文标注', url:'https://webst{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', subdomains:['01','02','03','04'], attribution:'高德地图', maxNativeZoom:18, maxZoom:18, locked:false },
+                { id:'esri', name:'ESRI 卫星图', icon:'[地]', desc:'国际通用 · 无标注', url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', subdomains:[], attribution:'Esri, Maxar', maxNativeZoom:17, maxZoom:18, locked:false },
+                { id:'osm', name:'OpenStreetMap', icon:'[街]', desc:'开源街道地图', url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', subdomains:[], attribution:'OpenStreetMap', maxNativeZoom:19, maxZoom:18, locked:false },
+                { id:'cartodb', name:'CartoDB', icon:'[浅]', desc:'简洁浅色底图', url:'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', subdomains:['a','b','c','d'], attribution:'CartoDB', maxNativeZoom:19, maxZoom:18, locked:false },
+                { id:'gaode_pure', name:'高德纯卫星', icon:'[星]', desc:'无标注纯卫星', url:'https://webst{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}', subdomains:['01','02','03','04'], attribution:'高德', maxNativeZoom:18, maxZoom:18, locked:false },
+                { id:'tianditu_sat', name:'天地图卫星', icon:'[天卫]', desc:'天地图卫星 · 需密码', url:`https://t{s}.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}`, subdomains:['0','1','2','3','4','5','6','7'], attribution:'天地图', maxNativeZoom:18, maxZoom:18, locked:true },
+                { id:'tianditu_vec', name:'天地图矢量', icon:'[天矢]', desc:'天地图矢量 · 需密码', url:`https://t{s}.tianditu.gov.cn/vec_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=vec&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&tk=${TIANDITU_KEY}`, subdomains:['0','1','2','3','4','5','6','7'], attribution:'天地图', maxNativeZoom:18, maxZoom:18, locked:true },
+                { id:'custom', name:'自定义URL', icon:'[自]', desc:'输入瓦片地图源', url:'', subdomains:[], attribution:'', maxNativeZoom:19, maxZoom:18, locked:false, isCustom:true }
+            ];
+
+            let currentSourceId = 'gaode';
+            let customSourceUrl = '';
+            let currentTileLayer = null;
+            let isPanelOpen = false;
+            let pendingTiandituSource = null;
+
+            const coordValue = document.getElementById('coordValue');
+            const zoomValue = document.getElementById('zoomValue');
+            const coordChip = document.getElementById('coordChip');
+            const coordSearchPanel = document.getElementById('coordSearchPanel');
+            const searchInput = document.getElementById('searchInput');
+            const goCoordBtn = document.getElementById('goCoordBtn');
+            const copyCoordBtn = document.getElementById('copyCoordBtn');
+            const locateBtn = document.getElementById('locateBtn');
+            const expandBtn = document.getElementById('expandBtn');
+            const sourcePanel = document.getElementById('sourcePanel');
+            const panelOverlay = document.getElementById('panelOverlay');
+            const currentSourceName = document.getElementById('currentSourceName');
+            const presetList = document.getElementById('presetList');
+            const customUrlInput = document.getElementById('customUrlInput');
+            const applyCustomBtn = document.getElementById('applyCustomBtn');
+            const customStatus = document.getElementById('customStatus');
+            const clearMarkersBtn = document.getElementById('clearMarkersBtn');
+            const passwordOverlay = document.getElementById('passwordOverlay');
+            const passwordInput = document.getElementById('passwordInput');
+            const passwordSubmit = document.getElementById('passwordSubmit');
+            const toggleUiBtn = document.getElementById('toggleUiBtn');
+            const zoomControl = document.querySelector('.leaflet-control-zoom');
+
+            // 密码逻辑
+            function showPasswordDialog(src) {
+                pendingTiandituSource = src;
+                passwordOverlay.style.display = 'flex';
+                passwordInput.value = '';
+                setTimeout(() => passwordInput.focus(), 100);
+            }
+            function hidePasswordDialog() {
+                passwordOverlay.style.display = 'none';
+                pendingTiandituSource = null;
+            }
+            passwordSubmit.addEventListener('click', () => {
+                if (passwordInput.value.trim() === CORRECT_PASSWORD) {
+                    tiandituUnlocked = true;
+                    hidePasswordDialog();
+                    if (pendingTiandituSource) selectPreset(pendingTiandituSource);
+                } else {
+                    alert('密码错误');
+                    passwordInput.value = '';
+                }
+            });
+            passwordInput.addEventListener('keydown', e => {
+                if (e.key === 'Enter') passwordSubmit.click();
+            });
+
+            function getSourceConfig() {
+                if (currentSourceId === 'custom') {
+                    const base = presetSources.find(s => s.id === 'custom');
+                    return { ...base, url: customSourceUrl, subdomains:[], name:'自定义地图源' };
+                }
+                return presetSources.find(s => s.id === currentSourceId) || presetSources[0];
+            }
+            function applySource(config, silent = false) {
+                if (!config.url) { if (!silent) customStatus.textContent = '请先输入有效URL'; return false; }
+                if (currentTileLayer) { map.removeLayer(currentTileLayer); currentTileLayer = null; }
+                currentTileLayer = L.tileLayer(config.url, {
+                    attribution: config.attribution || '',
+                    maxNativeZoom: config.maxNativeZoom || 18,
+                    maxZoom: config.maxZoom || 18,
+                    subdomains: config.subdomains || [],
+                    tileSize: 256
+                }).addTo(map);
+                currentSourceName.textContent = config.name;
+                updatePresetSelection();
+                saveState();
+                if (!silent) customStatus.textContent = '已应用';
+                return true;
+            }
+            function updatePresetSelection() {
+                document.querySelectorAll('.preset-item').forEach(el => el.classList.toggle('selected', el.dataset.id === currentSourceId));
+            }
+            function renderPresets() {
+                presetList.innerHTML = '';
+                presetSources.forEach(src => {
+                    const div = document.createElement('div');
+                    div.className = 'preset-item' + (src.locked && !tiandituUnlocked ? ' locked' : '');
+                    div.dataset.id = src.id;
+                    div.innerHTML = `<span class="preset-icon">${src.icon}</span><span class="preset-info"><span class="preset-name">${src.name}</span><span class="preset-desc">${src.desc}</span></span>`;
+                    div.addEventListener('click', () => {
+                        if (src.locked && !tiandituUnlocked) showPasswordDialog(src);
+                        else selectPreset(src);
+                    });
+                    presetList.appendChild(div);
+                });
+            }
+            function selectPreset(src) {
+                if (src.isCustom) {
+                    currentSourceId = 'custom';
+                    customUrlInput.value = customSourceUrl || '';
+                    updatePresetSelection();
+                    saveState();
+                    if (customSourceUrl) applySource(getSourceConfig());
+                } else {
+                    currentSourceId = src.id;
+                    applySource(src);
+                    setTimeout(() => { if (isPanelOpen) togglePanel(); }, 400);
+                }
+                renderPresets();
+            }
+            function togglePanel() {
+                isPanelOpen = !isPanelOpen;
+                sourcePanel.classList.toggle('active', isPanelOpen);
+                panelOverlay.classList.toggle('active', isPanelOpen);
+                expandBtn.classList.toggle('open', isPanelOpen);
+            }
+
+            function updateCoordDisplay() {
+                const c = map.getCenter();
+                coordValue.textContent = `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`;
+                zoomValue.textContent = map.getZoom();
+                if (!searchInput.matches(':focus')) searchInput.value = coordValue.textContent;
+            }
+            function flyToCoord() {
+                const parts = searchInput.value.trim().split(/[,\s]+/);
+                if (parts.length >= 2) {
+                    const lat = parseFloat(parts[0]), lng = parseFloat(parts[1]);
+                    if (!isNaN(lat) && !isNaN(lng)) {
+                        map.flyTo([lat, lng], 13);
+                        coordSearchPanel.classList.remove('active');
+                        return;
+                    }
+                }
+                alert('请输入有效经纬度');
+            }
+            function copyText(text) {
+                if (navigator.clipboard) return navigator.clipboard.writeText(text);
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                return Promise.resolve();
+            }
+
+            function clearMarkers() {
+                markers.forEach(m => map.removeLayer(m));
+                markers.length = 0;
+            }
+            map.on('click', e => {
+                if (uiHidden) return;
+                const lat = e.latlng.lat.toFixed(6);
+                const lng = e.latlng.lng.toFixed(6);
+                const marker = L.marker([e.latlng.lat, e.latlng.lng]).addTo(map);
+                marker.bindPopup(`<div style="text-align:center;"><div style="font-family:monospace;margin-bottom:4px;">${lat}, ${lng}</div><button class="popup-copy-btn" data-lat="${lat}" data-lng="${lng}">复制经纬度</button></div>`).openPopup();
+                marker.on('popupopen', function() {
+                    const btn = marker.getPopup().getElement().querySelector('.popup-copy-btn');
+                    if (btn) {
+                        btn.onclick = e => { e.stopPropagation(); copyText(`${btn.dataset.lat}, ${btn.dataset.lng}`).then(() => { btn.textContent = '已复制'; setTimeout(() => btn.textContent = '复制经纬度', 1500); }); };
+                    }
+                });
+                markers.push(marker);
+            });
+
+            clearMarkersBtn.addEventListener('click', clearMarkers);
+
+            // ================= 定位功能优化 =================
+            let locating = false;
+            function locateUser() {
+                if (locating) return;
+                if (!navigator.geolocation) {
+                    alert('你的浏览器不支持定位功能');
+                    return;
+                }
+                locating = true;
+                locateBtn.style.opacity = '0.6';
+
+                // 高精度定位选项
+                const options = {
+                    enableHighAccuracy: true,  // 强制使用GPS（如果可用）
+                    timeout: 15000,            // 15秒超时
+                    maximumAge: 0              // 不允许使用缓存位置
+                };
+
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        const lat = position.coords.latitude;
+                        const lng = position.coords.longitude;
+                        const accuracy = position.coords.accuracy || 20;
+
+                        // 添加精度圈
+                        L.circle([lat, lng], {
+                            radius: accuracy,
+                            color: '#1a73e8',
+                            fillColor: '#1a73e8',
+                            fillOpacity: 0.15,
+                            weight: 2
+                        }).addTo(map);
+
+                        // 移动地图到定位位置
+                        map.flyTo([lat, lng], Math.max(map.getZoom(), 16), {
+                            duration: 1.2
+                        });
+
+                        locating = false;
+                        locateBtn.style.opacity = '';
+                    },
+                    (error) => {
+                        locating = false;
+                        locateBtn.style.opacity = '';
+                        let message = '定位失败：';
+                        switch(error.code) {
+                            case error.PERMISSION_DENIED:
+                                message += '请允许定位权限。\n（iOS请在设置中允许网站访问位置，安卓请检查浏览器权限）';
+                                break;
+                            case error.POSITION_UNAVAILABLE:
+                                message += '位置信息不可用，请检查GPS或网络';
+                                break;
+                            case error.TIMEOUT:
+                                message += '定位超时，请移动到开阔地带重试';
+                                break;
+                            default:
+                                message += '未知错误';
+                        }
+                        alert(message);
+                    },
+                    options
+                );
+            }
+
+            locateBtn.addEventListener('click', locateUser);
+
+            // ================================================
+
+            coordChip.addEventListener('click', e => { e.stopPropagation(); coordSearchPanel.classList.toggle('active'); });
+            goCoordBtn.addEventListener('click', flyToCoord);
+            copyCoordBtn.addEventListener('click', () => { copyText(coordValue.textContent); copyCoordBtn.textContent = '已复制'; setTimeout(() => copyCoordBtn.textContent = '复制', 1000); });
+            searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') flyToCoord(); });
+            applyCustomBtn.addEventListener('click', () => { customSourceUrl = customUrlInput.value.trim(); if (customSourceUrl) { currentSourceId = 'custom'; applySource(getSourceConfig()); } });
+            expandBtn.addEventListener('click', togglePanel);
+            panelOverlay.addEventListener('click', togglePanel);
+            document.addEventListener('click', e => { if (!coordChip.contains(e.target)) coordSearchPanel.classList.remove('active'); });
+
+            function toggleUI() {
+                uiHidden = !uiHidden;
+                const hideables = document.querySelectorAll('.ui-hideable');
+                if (uiHidden) {
+                    hideables.forEach(el => el.classList.add('ui-hidden'));
+                    toggleUiBtn.classList.add('dimmed');
+                    toggleUiBtn.textContent = '显示UI';
+                    if (zoomControl) zoomControl.classList.add('ui-hidden');
+                } else {
+                    hideables.forEach(el => el.classList.remove('ui-hidden'));
+                    toggleUiBtn.classList.remove('dimmed');
+                    toggleUiBtn.textContent = '隐藏UI';
+                    if (zoomControl) zoomControl.classList.remove('ui-hidden');
+                }
+            }
+            toggleUiBtn.addEventListener('click', toggleUI);
+
+            map.on('moveend', updateCoordDisplay);
+            map.on('zoomend', updateCoordDisplay);
+
+            const STORAGE_KEY = 'satmap_v9';
+            function loadState() {
+                try {
+                    const s = JSON.parse(localStorage.getItem(STORAGE_KEY));
+                    if (s) {
+                        if (s.id && presetSources.find(p => p.id === s.id)) currentSourceId = s.id;
+                        if (s.url) customSourceUrl = s.url;
+                    }
+                } catch (e) {}
+            }
+            function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify({ id: currentSourceId, url: customSourceUrl })); }
+
+            loadState();
+            renderPresets();
+            const cfg = getSourceConfig();
+            if (cfg.url) applySource(cfg, true);
+            else { currentSourceId = 'gaode'; applySource(getSourceConfig(), true); }
+            updateCoordDisplay();
+            updatePresetSelection();
+        })();
+    </script>
+</body>
+</html>
